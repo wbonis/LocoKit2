@@ -84,6 +84,14 @@ extension Database {
 
         migrator.registerMigration("LocomotionSample.nullableSecondsFromGMT") { db in
             // BIG-341: Make secondsFromGMT nullable for pre-2019 samples
+            // mapmyway: skip when the column is already nullable. MapMyWay DBs were
+            // created fresh with the current initial schema and run this backlog
+            // late (delayed migrations were unwired until 2026-07-18); rebuilding a
+            // multi-GB sample table at launch for nothing risks watchdog kills.
+            if let column = try? db.columns(in: "LocomotionSample").first(where: { $0.name == "secondsFromGMT" }),
+               !column.isNotNull {
+                return
+            }
             Log.info("Starting LocomotionSample table rebuild (BIG-341)", subsystem: .database)
             let start = Date()
 
@@ -124,6 +132,15 @@ extension Database {
         // kept three `TimelineItemVisit_new_on_*` indexes. Now routed through the helper (fresh
         // installs come out right); existing installs are repaired by schema_registry_repair below.
         migrator.registerMigration("TimelineItemVisit.nullableCoordinates") { db in
+            // mapmyway: skip when coordinates are already nullable (table was created
+            // by a current initial schema). Running the backlog late on MapMyWay installs
+            // (delayed migrations wired into addMigrations) must not rebuild the whole
+            // visit table needlessly at launch.
+            if let column = try? db.columns(in: "TimelineItemVisit").first(where: { $0.name == "latitude" }),
+               !column.isNotNull {
+                return
+            }
+
             // recreate table with nullable coordinates and constraint,
             // copying data with null island coordinates converted to NULL.
             // Explicit column list (BIG-382): the definition has since grown locality +
