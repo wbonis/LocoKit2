@@ -26,7 +26,7 @@ extension TimelineProcessor {
 
         Log.info("Found \(orphanCount) orphaned samples (excluding disabled)", subsystem: .timeline)
 
-        // count how many can be adopted into existing items
+        // count how many can be adopted into existing items (type-matched)
         let adoptableCount = try await Database.pool.read { db in
             try Int.fetchOne(db, sql: """
                 SELECT COUNT(*) FROM LocomotionSample
@@ -38,6 +38,10 @@ extension TimelineProcessor {
                     AND disabled = 0
                     AND startDate <= LocomotionSample.date
                     AND endDate >= LocomotionSample.date
+                    AND isVisit = CASE LocomotionSample.movingState
+                        WHEN 0 THEN 1
+                        ELSE 0
+                    END
                 )
                 """) ?? 0
         }
@@ -55,6 +59,10 @@ extension TimelineProcessor {
         // LocoKit1-era orphans into whatever disabled items span them (224 in one
         // GPX-removal pass on a real device copy, BIG-746) — samples LocoKit1 orphaned
         // on purpose and that are meant to stay put
+        // mapmyway: only adopt into an item whose isVisit matches the sample's
+        // movingState. Blind date-range adoption poured stationary orphans into
+        // a spanning Trip (18 Jul eternal-trip: 117 orphans → mega-trip, visit
+        // never formed, canStartSleeping stuck false).
         if adoptableCount > 0 {
             let adopted = try await Database.pool.write { db -> Int in
                 try db.execute(sql: """
@@ -65,6 +73,10 @@ extension TimelineProcessor {
                         AND disabled = 0
                         AND startDate <= LocomotionSample.date
                         AND endDate >= LocomotionSample.date
+                        AND isVisit = CASE LocomotionSample.movingState
+                            WHEN 0 THEN 1
+                            ELSE 0
+                        END
                         LIMIT 1
                     )
                     WHERE timelineItemId IS NULL
@@ -75,6 +87,10 @@ extension TimelineProcessor {
                         AND disabled = 0
                         AND startDate <= LocomotionSample.date
                         AND endDate >= LocomotionSample.date
+                        AND isVisit = CASE LocomotionSample.movingState
+                            WHEN 0 THEN 1
+                            ELSE 0
+                        END
                     )
                     """)
                 return db.changesCount
